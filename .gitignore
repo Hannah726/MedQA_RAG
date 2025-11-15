@@ -1,0 +1,28 @@
+# Models and caches
+cache/
+
+# Data files (reproducible)
+data/
+
+# ALL outputs (注意这里是 outputs 不是 output)
+outputs/
+
+# Logs
+logs/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS
+.DS_Store
