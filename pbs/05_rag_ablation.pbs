@@ -1,0 +1,25 @@
+#!/bin/bash
+#PBS -N medqa-ragab
+#PBS -l select=1:ncpus=16:ngpus=1
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -o logs/pbs/05_rag_ablation.pbs.log
+
+set -euo pipefail
+
+cd "$PBS_O_WORKDIR"
+mkdir -p logs/pbs
+LOG_FILE="$PWD/logs/pbs/05_rag_ablation.log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+source .venv/bin/activate
+
+export MEDQA_BASE_DIR="$PWD"
+export HF_HOME="$PWD/cache/hf_home"
+export TRANSFORMERS_CACHE="$PWD/cache/transformers"
+export PYTHONUNBUFFERED=1
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+echo "[START] $(date)"
+python -u scripts/run_rag_ablation.py
+echo "[END] $(date)"

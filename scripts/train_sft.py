@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import importlib.metadata
 import os
+import sys
 from typing import Dict, List, Optional, Tuple
 
 import torch
@@ -18,6 +20,8 @@ from transformers import (
     TrainingArguments,
 )
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from scripts.config import SYSTEM_PROMPT, config
 
 
@@ -31,6 +35,7 @@ def _amp_capabilities() -> Tuple[bool, bool]:
 
 
 def load_tokenizer():
+    print(f"Loading tokenizer from: {config.base_model}")
     tok = AutoTokenizer.from_pretrained(config.base_model, trust_remote_code=True, use_fast=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -39,8 +44,17 @@ def load_tokenizer():
 
 
 def load_model():
+    print(f"Loading base model from: {config.base_model}")
     model_kwargs = {"trust_remote_code": True, "torch_dtype": torch.float16 if config.fp16 else "auto"}
-    if config.use_4bit:
+    use_4bit = config.use_4bit
+    if use_4bit:
+        try:
+            importlib.metadata.version("bitsandbytes")
+        except importlib.metadata.PackageNotFoundError:
+            print("bitsandbytes not found; falling back to standard LoRA without 4-bit quantization.")
+            use_4bit = False
+
+    if use_4bit:
         model_kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
@@ -49,7 +63,7 @@ def load_model():
         )
 
     model = AutoModelForCausalLM.from_pretrained(config.base_model, **model_kwargs)
-    if config.use_4bit:
+    if use_4bit:
         model = prepare_model_for_kbit_training(model)
 
     if config.gradient_checkpointing:
@@ -123,8 +137,14 @@ def train(dataset_root: Optional[str] = None, output_dir: Optional[str] = None):
     model = load_model()
 
     data_root = dataset_root or config.data_dir
-    train_dir = config.formatted_train_dir if dataset_root is None else os.path.join(data_root, "train_formatted")
-    val_dir = config.formatted_val_dir if dataset_root is None else os.path.join(data_root, "val_formatted")
+    if dataset_root is None:
+        train_dir = config.sft_train_dir if os.path.exists(config.sft_train_dir) and os.path.exists(os.path.join(config.sft_train_dir, "dataset_info.json")) else config.formatted_train_dir
+        val_dir = config.sft_val_dir if os.path.exists(config.sft_val_dir) and os.path.exists(os.path.join(config.sft_val_dir, "dataset_info.json")) else config.formatted_val_dir
+    else:
+        train_dir = os.path.join(data_root, "train_formatted")
+        val_dir = os.path.join(data_root, "val_formatted")
+    print(f"Using SFT train dataset: {train_dir}")
+    print(f"Using SFT val dataset: {val_dir}")
 
     if not os.path.exists(train_dir):
         raise FileNotFoundError(f"Formatted train dataset not found: {train_dir}")

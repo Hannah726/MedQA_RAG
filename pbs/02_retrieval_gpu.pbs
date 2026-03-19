@@ -1,0 +1,37 @@
+#!/bin/bash
+#PBS -N medqa-ret
+#PBS -l select=1:ncpus=16:ngpus=1
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -o logs/pbs/02_retrieval_gpu.pbs.log
+
+set -euo pipefail
+
+cd "$PBS_O_WORKDIR"
+mkdir -p logs/pbs
+LOG_FILE="$PWD/logs/pbs/02_retrieval_gpu.log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+source .venv/bin/activate
+
+export MEDQA_BASE_DIR="$PWD"
+export HF_HOME="$PWD/cache/hf_home"
+export TRANSFORMERS_CACHE="$PWD/cache/transformers"
+export PYTHONUNBUFFERED=1
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+echo "[START] $(date)"
+if [ -f "$PWD/outputs/models/retriever/modules.json" ]; then
+  echo "[SKIP] retriever already exists"
+else
+  python -u scripts/run_pipeline.py --stage train_retriever
+fi
+
+if [ -f "$PWD/outputs/models/reranker/config.json" ]; then
+  echo "[SKIP] reranker already exists"
+else
+  python -u scripts/run_pipeline.py --stage train_reranker
+fi
+
+python -u scripts/run_pipeline.py --stage build_rag
+echo "[END] $(date)"

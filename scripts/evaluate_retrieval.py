@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from typing import Dict, List
 
 import numpy as np
-from datasets import load_from_disk
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scripts.config import config
+from scripts.data_utils import load_raw_split
 from scripts.retriever import HybridRetriever
 
 
@@ -26,7 +29,7 @@ def evaluate(num_samples: int = 500, top_k: int = 5) -> Dict:
     retriever = HybridRetriever()
     retriever.load()
 
-    ds = load_from_disk(config.raw_val_dir)
+    ds = load_raw_split("val")
     if len(ds) > num_samples:
         idx = np.random.choice(len(ds), num_samples, replace=False)
         data = [ds[int(i)] for i in idx]

@@ -1,0 +1,25 @@
+#!/bin/bash
+#PBS -N medqa-dpo
+#PBS -l select=1:ncpus=16:ngpus=1
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -o logs/pbs/05_dpo_gpu.pbs.log
+
+set -euo pipefail
+
+cd "$PBS_O_WORKDIR"
+mkdir -p logs/pbs
+LOG_FILE="$PWD/logs/pbs/05_dpo_gpu.log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+source .venv/bin/activate
+
+export MEDQA_BASE_DIR="$PWD"
+export HF_HOME="$PWD/cache/hf_home"
+export TRANSFORMERS_CACHE="$PWD/cache/transformers"
+export PYTHONUNBUFFERED=1
+
+echo "[START] $(date)"
+python -u scripts/run_pipeline.py --stage prepare_preference
+python -u scripts/run_pipeline.py --stage train_dpo
+echo "[END] $(date)"

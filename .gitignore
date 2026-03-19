@@ -1,14 +1,17 @@
 # Models and caches
 cache/
+.venv/
 
-# Data files (reproducible)
+# Data and generated artifacts
 data/
-
-# ALL outputs (注意这里是 outputs 不是 output)
 outputs/
+checkpoints/
 
 # Logs
 logs/
+*.log
+*.out
+*.err
 
 # Python
 __pycache__/
@@ -17,6 +20,7 @@ __pycache__/
 *.pyd
 *.so
 *.egg-info/
+.pytest_cache/
 
 # IDE
 .vscode/

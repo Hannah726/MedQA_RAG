@@ -1,0 +1,25 @@
+#!/bin/bash
+#PBS -N medqa-prep
+#PBS -l select=1:ncpus=8
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#PBS -o logs/pbs/01_prep_cpu.pbs.log
+
+set -euo pipefail
+
+cd "$PBS_O_WORKDIR"
+mkdir -p logs/pbs
+LOG_FILE="$PWD/logs/pbs/01_prep_cpu.log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+source .venv/bin/activate
+
+export MEDQA_BASE_DIR="$PWD"
+export HF_HOME="$PWD/cache/hf_home"
+export TRANSFORMERS_CACHE="$PWD/cache/transformers"
+export PYTHONUNBUFFERED=1
+
+echo "[START] $(date)"
+python -u scripts/run_pipeline.py --stage prepare
+python -u scripts/run_pipeline.py --stage prepare_retrieval
+echo "[END] $(date)"

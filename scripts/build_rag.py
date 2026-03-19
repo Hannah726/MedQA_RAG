@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pickle
+import sys
 from typing import List
 
 import jieba
@@ -16,7 +17,10 @@ from sentence_transformers import SentenceTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from scripts.config import config
+from scripts.model_utils import has_cross_encoder, has_sentence_transformer
 
 
 class RAGIndexBuilder:
@@ -95,7 +99,8 @@ class RAGIndexBuilder:
         tokenized = [list(jieba.cut(t)) for t in self.texts]
         self.bm25 = BM25Okapi(tokenized)
 
-        encoder = SentenceTransformer(config.embedding_model, cache_folder=config.cache_dir)
+        encoder_name = config.retriever_output_dir if has_sentence_transformer(config.retriever_output_dir) else config.embedding_model_name_or_path
+        encoder = SentenceTransformer(encoder_name, cache_folder=config.cache_dir)
         self.embeddings = encoder.encode(
             self.texts,
             batch_size=64,
@@ -116,7 +121,8 @@ class RAGIndexBuilder:
             json.dump(
                 {
                     "num_docs": len(self.texts),
-                    "embedding_model": config.embedding_model,
+                    "embedding_model": config.retriever_output_dir if has_sentence_transformer(config.retriever_output_dir) else config.embedding_model_name_or_path,
+                    "reranker_model": config.reranker_output_dir if has_cross_encoder(config.reranker_output_dir) else config.reranker_model_name_or_path,
                     "embedding_dim": int(self.embeddings.shape[1]),
                 },
                 f,

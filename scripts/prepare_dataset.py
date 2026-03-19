@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import re
-from datasets import load_from_disk
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from scripts.config import config, SYSTEM_PROMPT
+from scripts.data_utils import ensure_raw_split, load_raw_split
 
 
 def _clean(text: str) -> str:
@@ -27,7 +32,13 @@ def _format_record(example):
     answer = _clean(example.get("answer", example.get("output", "")))
 
     if not _is_valid(question, answer):
-        return {"drop": True}
+        return {
+            "question": question,
+            "answer": answer,
+            "messages": [],
+            "text": "",
+            "drop": True,
+        }
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -49,7 +60,7 @@ def _format_record(example):
 
 
 def _process_split(src_dir: str, dst_dir: str) -> int:
-    dataset = load_from_disk(src_dir)
+    dataset = load_raw_split("train" if src_dir == config.raw_train_dir else "val")
     dataset = dataset.map(_format_record, desc=f"format {src_dir}")
     dataset = dataset.filter(lambda x: not x["drop"], desc=f"filter {src_dir}")
     dataset = dataset.remove_columns([c for c in dataset.column_names if c == "drop"])
@@ -58,6 +69,8 @@ def _process_split(src_dir: str, dst_dir: str) -> int:
 
 
 def main():
+    ensure_raw_split("train")
+    ensure_raw_split("val")
     train_size = _process_split(config.raw_train_dir, config.formatted_train_dir)
     val_size = _process_split(config.raw_val_dir, config.formatted_val_dir)
     print(f"Prepared train={train_size}, val={val_size}")

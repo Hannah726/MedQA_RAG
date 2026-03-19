@@ -5,20 +5,23 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from typing import Dict, List
 
 import jieba
 import numpy as np
 import torch
 from bert_score import score as bert_score
-from datasets import load_from_disk
 from nltk.translate.bleu_score import SmoothingFunction, sentence_bleu
 from peft import PeftModel
 from rouge_chinese import Rouge
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from scripts.config import SYSTEM_PROMPT, config
+from scripts.data_utils import load_raw_split
 from scripts.retriever import HybridRetriever
 
 
@@ -41,6 +44,7 @@ class Evaluator:
         self.rouge = Rouge()
         self.entity_extractor = MedicalEntityExtractor()
         self.retriever = None
+        self.sft_model = None
 
         self.tokenizer = AutoTokenizer.from_pretrained(config.base_model, trust_remote_code=True, cache_dir=config.cache_dir)
         if self.tokenizer.pad_token is None:
@@ -58,10 +62,18 @@ class Evaluator:
     def _get_model(self, name: str):
         if name == "baseline":
             return self.base_model
-        lora = PeftModel.from_pretrained(self.base_model, config.lora_output_dir)
-        model = lora.merge_and_unload()
-        model.eval()
-        return model
+        if self.sft_model is None:
+            clean_base = AutoModelForCausalLM.from_pretrained(
+                config.base_model,
+                torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+                device_map="auto",
+                trust_remote_code=True,
+                cache_dir=config.cache_dir,
+            )
+            lora = PeftModel.from_pretrained(clean_base, config.lora_output_dir)
+            self.sft_model = lora.merge_and_unload()
+            self.sft_model.eval()
+        return self.sft_model
 
     def _build_prompt(self, question: str, mode: str) -> str:
         if mode == "sft+rag":
@@ -164,27 +176,50 @@ class Evaluator:
         preds = self._generate(model, questions, mode)
         result = self._compute_metrics(preds, refs)
         result.update({"num_samples": len(samples), "mode": mode})
-        return result
+        return {"metrics": result, "predictions": preds}
 
 
 def main(num_samples: int | None = None):
     evaluator = Evaluator()
-    ds = load_from_disk(config.raw_val_dir)
+    ds = load_raw_split("val")
 
     n = min(num_samples or config.num_eval_samples, len(ds))
     idx = np.random.choice(len(ds), n, replace=False)
     samples = [ds[int(i)] for i in idx]
 
+    baseline = evaluator.evaluate_mode("baseline", samples)
+    sft = evaluator.evaluate_mode("sft", samples)
+    sft_rag = evaluator.evaluate_mode("sft+rag", samples)
+
     results = {
-        "baseline": evaluator.evaluate_mode("baseline", samples),
-        "sft": evaluator.evaluate_mode("sft", samples),
-        "sft+rag": evaluator.evaluate_mode("sft+rag", samples),
+        "baseline": baseline["metrics"],
+        "sft": sft["metrics"],
+        "sft+rag": sft_rag["metrics"],
     }
 
-    out = os.path.join(config.eval_dir, "ablation_study.json")
+    tag = config.eval_tag or "default"
+    out = os.path.join(config.eval_dir, f"ablation_study_{tag}.json")
     with open(out, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
+
+    sample_rows = []
+    for idx, sample in enumerate(samples):
+        sample_rows.append(
+            {
+                "id": idx,
+                "question": sample.get("question", sample.get("instruction", "")),
+                "reference": sample.get("answer", sample.get("output", "")),
+                "baseline_pred": baseline["predictions"][idx],
+                "sft_pred": sft["predictions"][idx],
+                "sft_rag_pred": sft_rag["predictions"][idx],
+            }
+        )
+
+    sample_out = os.path.join(config.eval_dir, f"ablation_samples_{tag}.json")
+    with open(sample_out, "w", encoding="utf-8") as f:
+        json.dump(sample_rows, f, ensure_ascii=False, indent=2)
     print(f"Saved evaluation to {out}")
+    print(f"Saved sampled predictions to {sample_out}")
 
 
 if __name__ == "__main__":
